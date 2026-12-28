@@ -1,0 +1,2 @@
+# discord-suitoshizuku.dev
+ShizukuのためのDiscordBot
