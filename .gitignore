@@ -1,5 +1,5 @@
 # User
-database/
+database/*
 .vscode/
 
 # Logs
