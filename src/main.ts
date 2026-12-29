@@ -12,8 +12,9 @@ if (ENV) {
 };
 // Import
 import fs from 'fs';
+import { pathToFileURL } from "url";
 // DataBase
-import sqlite from "node:sqlite"
+import sqlite from "node:sqlite";
 const DB = {
     likes: new sqlite.DatabaseSync('./database/likes.db'),
     likes_add: (() => {
@@ -52,7 +53,7 @@ interface likes_url_type {
 // };
 
 // Discord.js
-import { ActivityType, AttachmentBuilder, ChannelType, Client, Colors, ContainerBuilder, EmbedBuilder, Events, GatewayIntentBits, MessageFlags, Options, Partials, PermissionFlagsBits, Presence, PresenceManager, SectionBuilder, SeparatorBuilder, SeparatorSpacingSize, TextChannel, TextDisplayBuilder, ThumbnailBuilder, User, VoiceChannel, VoiceState, type ActivityOptions, type APIEmbed, type CacheType, type Interaction, type MessageCreateOptions } from 'discord.js';
+import { ActivityType, Client, EmbedBuilder, Events, GatewayIntentBits, Options, Partials, type CacheType, type Interaction } from 'discord.js';
 const client = new Client(
     {
         intents: [
@@ -115,9 +116,70 @@ client.on(Events.MessageCreate, async message => {
 });
 
 
+/**
+ * 
+ * スラッシュコマンド
+ * 
+ */
+
+// ファイルの読込み
+const commands: any = {}
+const commandFiles = fs.readdirSync(`${import.meta.dirname}/commands`).filter(file => file.endsWith('.js'))
+commandFiles.forEach(async (file) => {
+    const command = await import(`${pathToFileURL(import.meta.dirname)}/commands/${file}`)
+    commands[command.default.data.name] = command.default;
+})
+// ディスコに読み込ませる
+async function loadCommands() {
+    console.log("インタラクションを読み込んでいます。")
+    const data = []
+    for (const commandName in commands) {
+        data.push(commands[commandName].data)
+    }
+    await client.application?.commands.set(data)
+    console.log("インタラクション読み込み済み")
+}
+// コマンドの動作
+client.on(Events.InteractionCreate, async (interaction: Interaction<CacheType>) => {
+    // スラッシュコマンド
+    if (interaction.isCommand() || interaction.isUserContextMenuCommand() || interaction.isContextMenuCommand()) {
+        try {
+            commands[interaction.commandName].run(interaction)
+        } catch (e) {
+            const embed = new EmbedBuilder()
+                .setTitle("コマンドエラー")
+                .setDescription(`エラー:\`\`\`${String(e)}\`\`\`\n頻繁に発生する場合は<@!926338244222812250>に連絡してください`)
+                .setColor('Red')
+            return interaction.reply({ embeds: [embed], ephemeral: true })
+        }
+        // オートコンプリート
+    } else if (interaction.isAutocomplete()) {
+        try {
+            commands[interaction.commandName].autocomplete(interaction)
+        } catch (e) {
+            console.log('Autocomplete Error:', e)
+        }
+        // モーダル送信
+    } else if (interaction.isModalSubmit()) {
+        const customId = interaction.customId
+        if (customId.match(/:/)) {
+            const nameId = customId.split(':') as [string, string]
+            const namespace = nameId[0]
+            if (namespace.match(/^commands/)) {
+                const commandName = namespace.replace(/commands\./, '')
+                commands[commandName].modalSubmit(interaction)
+            }
+        } else {
+            console.log("ID付けが未定型なモーダルが送信されました。", customId)
+            console.log(interaction)
+        }
+    }
+});
+
 client.once(Events.ClientReady, async () => {
     DB.init()
     console.log("データベース初期化済み")
+    loadCommands()
     console.log("起動完了");
     client.user?.setPresence({
         activities: [{
