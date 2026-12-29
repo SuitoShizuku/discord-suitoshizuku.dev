@@ -17,43 +17,49 @@ import { pathToFileURL } from "url";
 import sqlite from "node:sqlite";
 const DB = {
     likes: new sqlite.DatabaseSync('./database/likes.db'),
-    likes_add: (() => {
+    likes_add: ((arg: TableAtLikes,) => {
         return DB.likes.prepare(`
-            INSERT INTO contents (message_id, content_type, content, guild_id, channel_id, user_id, post_date) VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(message_id) DO UPDATE SET
-                post_date = excluded.post_date
-            `)
+            INSERT INTO urls (item_id, type, url, guild_id, channel_id, message_id, user_id, text, date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(item_id) DO NOTHING;
+            `).run(arg.item_id, arg.type, arg.url, arg.guild_id, arg.channel_id, arg.message_id, arg.user_id, arg.text, arg.date);
+    }),
+    likes_keys: (() => {
+        return DB.likes.prepare(`SELECT item_id FROM urls`).all() as TableAtLikes[];
     }),
     init: (() => {
         DB.likes.exec(`
-            CREATE TABLE IF NOT EXISTS contents (
-                message_id TEXT PRIMARY KEY,
-                content_type INTEGER NOT NULL,
-                content TEXT NOT NULL,
+            CREATE TABLE IF NOT EXISTS urls (
+                item_id TEXT PRIMARY KEY,
+                type INTEGER NOT NULL,
+                url TEXT NOT NULL,
                 guild_id TEXT,
                 channel_id TEXT NOT NULL,
+                message_id TEXT NOT NULL,
                 user_id TEXT NOT NULL,
-                post_date INTEGER
+                text TEXT NOT NULL,
+                date INTEGER
             );
             `)
     })
 };
-
-const likes_url_type = {
-    youtube : 1,
-    niconico : 2
+type TableAtLikes = {
+    item_id: string,
+    type: number,
+    url: string,
+    guild_id: string,
+    channel_id: string,
+    message_id: string,
+    user_id: string,
+    text: string,
+    date: number
 };
-interface likes_url_type {
-    youtube : 1,
-    niconico : 2
+type PickTuple<T, K extends readonly (keyof T)[]> = {
+    [I in keyof K]: T[K[I]];
 };
-// enum likes_url_type {
-//     youtube = 1,
-//     niconico = 2
-// };
 
 // Discord.js
 import { ActivityType, Client, EmbedBuilder, Events, GatewayIntentBits, Options, Partials, type CacheType, type Interaction } from 'discord.js';
+import { modRandFormatFlag, rand } from "./mod.js";
 const client = new Client(
     {
         intents: [
@@ -86,30 +92,55 @@ const client = new Client(
 );
 
 client.on(Events.MessageCreate, async message => {
-    if (message.guild?.channels.cache.get(message.channelId)?.name.match(/好/)) {
-        const text = message.cleanContent
-        const matched_link = text.matchAll(/https:\/\/(www\.)?((youtu\.be\/|youtube\.com\/watch\?v=).{11}|nicovideo\.jp\/watch\/(s|n)m[0-9]+)/ig).toArray()
-        if (matched_link.length) {
-            matched_link.forEach((match_text) => {
-                const message_id:string = message.id
-                let content_type:number
-                if(match_text[0].match(/youtube\.com|youtu\.be/)){
-                    content_type = likes_url_type.youtube
-                }else if(match_text[0].match(/niconico\.jp/)){
-                    content_type = likes_url_type.niconico
-                }else {
-                    return
-                }
-                let content:string = match_text[0]
-                const guild_id:string|null = message.guildId
-                const channel_id:string = message.channelId
-                const user_id:string = message.author.id
-                const post_date:number = message.createdAt.getTime()
-                DB.likes_add().run(message_id, content_type, content, guild_id, channel_id, user_id, post_date)
+    if (!message.guild?.channels.cache.get(message.channelId)?.name.match(/好/)) return;
+    const text: RegExpMatchArray | null = message.cleanContent.match(/https?:\/\/[\x21-\x7E]+/g);
+    if (text?.length) {
+        const matches = text.map((url) => url.replace(/[.,!?;:)'"\]>]+$/, ""))
+        const message_id: string = message.id
+        const guild_id: string | null = message.guildId
+        const channel_id: string = message.channelId
+        const user_id: string = message.author.id
+        const date: number = message.createdAt.getTime()
+        matches.forEach((url) => {
+            const exclude_primary = DB.likes_keys().map((data) => data.item_id)
+            const primary_key = rand(modRandFormatFlag.Str, 15, exclude_primary)
+            // URLの一致パターンを正規表現リストにして、そのインデックスで種類を取る
+            const type: number = Object.values({
+                youtube: /^https?:\/\/(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?[^\s]*v=[A-Za-z0-9_-]{11}[^\s]*|shorts\/[A-Za-z0-9_-]{11}(?:\?[^\s]*)?|live\/[A-Za-z0-9_-]{11}(?:\?[^\s]*)?)|youtu\.be\/[A-Za-z0-9_-]{11}(?:\?[^\s]*)?)$/,
+                x: /^https?:\/\/(?:(?:www\.|mobile\.)?(?:x|twitter)\.com|(?:www\.)?(?:fxtwitter|vxtwitter|fixupx|twittx)\.com)\/[A-Za-z0-9_]+\/status\/\d+(?:\/(?:photo|video)\/\d+)?(?:\?[^\s]*)?$/,
+                nicovideo: /^https?:\/\/(?:(?:www\.|sp\.)?nicovideo\.jp\/watch\/(?:sm|so|nm)\d+|nico\.ms\/(?:sm|so|nm)\d+)(?:\?[^\s]*)?$/,
+                pixiv: /^https?:\/\/(?:www\.)?(?:pixiv|phixiv)\.net\/(?:(?:en\/)?artworks\/\d+|novel\/show\.php\?[^\s]*id=\d+[^\s]*)(?:\?[^\s]*)?$/,
+                note: /^https?:\/\/note\.com\/[A-Za-z0-9_-]+\/n\/n[A-Za-z0-9]+(?:\?[^\s]*)?$/,
+                qiita: /^https?:\/\/qiita\.com\/[A-Za-z0-9_-]+\/items\/[0-9a-f]+(?:\?[^\s]*)?$/,
+                zenn: /^https?:\/\/zenn\.dev\/[A-Za-z0-9_-]+\/(?:articles|books|scraps)\/[A-Za-z0-9_-]+(?:\?[^\s]*)?$/,
+                bluesky: /^https?:\/\/(?:(?:www\.)?bluesky|bsky)\.app\/profile\/[^/\s]+\/post\/[A-Za-z0-9]+(?:\?[^\s]*)?$/,
+                misskey: /^https?:\/\/(?:www\.)?misskey\.io\/notes\/[A-Za-z0-9]+(?:\?[^\s]*)?$/,
+                threads: /^https?:\/\/(?:www\.)?(?:threads|fixthreads)\.(?:net|com)\/@[A-Za-z0-9_.]+\/post\/[A-Za-z0-9_-]+(?:\?[^\s]*)?$/,
+                instagram: /^https?:\/\/(?:www\.)?(?:instagram|ddinstagram|kkinstagram)\.com\/(?:p|reel)\/[A-Za-z0-9_-]+\/?(?:\?[^\s]*)?$/,
+                tiktok: /^https?:\/\/(?:(?:www\.|vt\.|vm\.)?tiktok|(?:www\.)?(?:vxtiktok|tnktok))\.com\/(?:@[A-Za-z0-9_.]+\/video\/\d+|[A-Za-z0-9]+)\/?(?:\?[^\s]*)?$/,
+                spotify: /^https?:\/\/(?:open\.|www\.)?spotify\.com\/(?:intl-[a-z]+\/)?(?:track|album|playlist|episode)\/[A-Za-z0-9]+(?:\?[^\s]*)?$/,
+                appleMusic: /^https?:\/\/music\.apple\.com\/[a-z]{2}\/(?:album|song|playlist)\/[^/\s]+\/\d+(?:\?[^\s]*)?$/,
+                soundcloud: /^https?:\/\/(?:www\.|m\.)?soundcloud\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+(?:\?[^\s]*)?$/,
+                booth: /^https?:\/\/(?:[A-Za-z0-9_-]+\.)?booth\.pm\/(?:[a-z]{2}\/)?items\/\d+(?:\?[^\s]*)?$/,
+                dlsite: /^https?:\/\/(?:www\.)?dlsite\.com\/[a-z]+\/work\/=\/product_id\/[A-Z]{2}\d+\.html(?:\?[^\s]*)?$/,
+                amazon: /^https?:\/\/(?:(?:www\.)?amazon\.(?:co\.jp|com)\/(?:[^/\s]+\/)?(?:dp|gp\/product)\/[A-Z0-9]{10}(?:\/[^\s]*)?|amzn\.(?:asia|to)\/[A-Za-z0-9]+)(?:\?[^\s]*)?$/,
+                syosetu: /^https?:\/\/ncode\.syosetu\.com\/n\d+[a-z]+(?:\/\d+)?\/?(?:\?[^\s]*)?$/,
+                kakuyomu: /^https?:\/\/kakuyomu\.jp\/works\/\d+(?:\/episodes\/\d+)?(?:\?[^\s]*)?$/,
+                github: /^https?:\/\/(?:www\.)?github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/(?:issues|pull|discussions|blob|tree)\/[^\s]*)?$/,
+                steam: /^https?:\/\/(?:(?:www\.)?steamcommunity\.com\/(?:sharedfiles\/filedetails\/\?[^\s]*id=\d+|app\/\d+)[^\s]*|store\.steampowered\.com\/app\/\d+(?:\/[^/\s]*)?\/?(?:\?[^\s]*)?)$/,
+            }).findIndex((pattern) => url.match(pattern));
+            DB.likes_add({
+                item_id: primary_key,
+                type: type,
+                url: url,
+                guild_id: guild_id ?? '',
+                channel_id: channel_id,
+                message_id: message_id,
+                user_id: user_id,
+                text: message.cleanContent,
+                date: date
             })
-        } else {
-            return
-        }
+        })
     }
 });
 
