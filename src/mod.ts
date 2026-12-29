@@ -7,7 +7,7 @@ export enum modRandFormatFlag {
     Str= 0b00011,
     ALL= 0b11111
 };
-export function rand(format:number, length:number, exclude: string[] = ['']):string {
+export function rand(format:number, length:number, exclude: string[] = []):string {
     let shuffle_list:string[] = []
     if(format == 0){
         return ''
@@ -27,8 +27,10 @@ export function rand(format:number, length:number, exclude: string[] = ['']):str
     if(format & modRandFormatFlag.etc){
         shuffle_list = shuffle_list.concat('/\\\'"<>()[]{}|'.split(''));
     }
+    let e = exclude
+    e.push('')
     let result: string = ''
-    for (let i = 0; exclude.includes(result); i++) {
+    for (let i = 0; e.includes(result); i++) {
         result = '';
         for (;result.length < length;) {
             result += shuffle_list[Math.floor(Math.random() * shuffle_list.length)]

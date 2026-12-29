@@ -15,9 +15,10 @@ import fs from 'fs';
 import { pathToFileURL } from "url";
 // DataBase
 import sqlite from "node:sqlite";
+if(!fs.existsSync('database')) fs.mkdirSync('database');
 const DB = {
     likes: new sqlite.DatabaseSync('./database/likes.db'),
-    likes_add: ((arg: TableAtLikes,) => {
+    likes_add: ((arg: TableAtLikes) => {
         return DB.likes.prepare(`
             INSERT INTO urls (item_id, type, url, guild_id, channel_id, message_id, user_id, text, date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(item_id) DO NOTHING;
