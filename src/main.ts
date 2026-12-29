@@ -86,9 +86,7 @@ const client = new Client(
 );
 
 client.on(Events.MessageCreate, async message => {
-    console.log('message catch')
     if (message.guild?.channels.cache.get(message.channelId)?.name.match(/好/)) {
-        console.log(message.guild?.channels.cache.get(message.channelId)?.name.match(/好/))
         const text = message.cleanContent
         const matched_link = text.matchAll(/https:\/\/(www\.)?((youtu\.be\/|youtube\.com\/watch\?v=).{11}|nicovideo\.jp\/watch\/(s|n)m[0-9]+)/ig).toArray()
         if (matched_link.length) {
