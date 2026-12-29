@@ -1,8 +1,9 @@
 {
+  "type": "module",
   "name": "discord-suitoshizuku.dev",
   "version": "1.0.0",
   "description": "ShizukuのためのDiscordBot",
-  "main": "index.js",
+  "main": "main.js",
   "scripts": {
     "start": "npm run build && node ./dist/main.js",
     "build": "tsc",
@@ -13,9 +14,8 @@
     "url": "git+https://github.com/SuitoShizuku/discord-suitoshizuku.dev.git"
   },
   "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
+  "author": "SuitoShizuku",
+  "license": "MIT",
   "bugs": {
     "url": "https://github.com/SuitoShizuku/discord-suitoshizuku.dev/issues"
   },
